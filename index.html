@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WiFi Ghost Explorer</title>
+<style>
+  :root {
+    --bg: #0a0e17;
+    --grid: #111827;
+    --accent: #00e5c7;
+    --accent-dim: #00e5c744;
+    --accent-glow: #00e5c722;
+    --ghost-body: #33ffd5;
+    --ghost-heat: #00e5c7;
+    --wall: #2d3748;
+    --text: #cbd5e1;
+    --text-dim: #64748b;
+    --panel-bg: #111827ee;
+    --panel-border: #1e293b;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #canvas-wrap {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas {
+    display: block;
+  }
+
+  #hud {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 16px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .hud-panel {
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 12px 16px;
+    backdrop-filter: blur(12px);
+    pointer-events: auto;
+  }
+
+  .hud-panel h1 {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+
+  .hud-panel .subtitle {
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.4;
+  }
+
+  .hud-panel .stat {
+    font-size: 28px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+    margin-bottom: 2px;
+  }
+
+  .hud-panel .stat-label {
+    font-size: 10px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  #controls {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+    z-index: 10;
+  }
+
+  .ctrl-btn {
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 10px 18px;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    backdrop-filter: blur(12px);
+    transition: all 0.2s ease;
+    font-family: inherit;
+  }
+
+  .ctrl-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-dim);
+  }
+
+  .ctrl-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-dim);
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  .ctrl-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+    pointer-events: none;
+  }
+
+  #info-bar {
+    position: fixed;
+    bottom: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 8px 16px;
+    font-size: 12px;
+    color: var(--text-dim);
+    backdrop-filter: blur(12px);
+    white-space: nowrap;
+    z-index: 10;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+
+  #legend {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: 10;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .legend-dot.router { background: #f59e0b; }
+  .legend-dot.ghost { background: var(--ghost-body); box-shadow: 0 0 6px var(--ghost-body); }
+  .legend-dot.signal { background: var(--accent-dim); border: 1px solid var(--accent); }
+
+  @media (max-width: 640px) {
+    .hud-panel { padding: 8px 12px; }
+    .hud-panel .stat { font-size: 20px; }
+    #controls { bottom: 12px; gap: 6px; }
+    .ctrl-btn { padding: 8px 12px; font-size: 12px; }
+    .ctrl-btn span.btn-label { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="hud-panel">
+    <h1>WiFi Ghost Explorer</h1>
+    <div class="subtitle">Real-time spatial intelligence via WiFi CSI</div>
+  </div>
+  <div class="hud-panel" id="stats-panel">
+    <div class="stat" id="ghost-count">0</div>
+    <div class="stat-label">Detected Ghosts</div>
+    <div style="margin-top:8px">
+      <div class="stat" id="signal-strength" style="font-size:18px">--</div>
+      <div class="stat-label">Signal Quality</div>
+    </div>
+  </div>
+</div>
+
+<div class="hud-panel" id="legend">
+  <div class="legend-item"><span class="legend-dot router"></span>WiFi Router</div>
+  <div class="legend-item"><span class="legend-dot ghost"></span>Human Ghost</div>
+  <div class="legend-item"><span class="legend-dot signal"></span>CSI Signal Wave</div>
+</div>
+
+<div id="info-bar">Click to place a WiFi router. Ghosts appear where WiFi signals bend.</div>
+
+<div id="controls">
+  <button class="ctrl-btn active" id="btn-place" onclick="setMode('place')">
+    <span class="btn-icon">📡</span><span class="btn-label"> Place Router</span>
+  </button>
+  <button class="ctrl-btn" id="btn-scan" onclick="toggleScan()">
+    <span class="btn-icon">📊</span><span class="btn-label"> Scan Ghosts</span>
+  </button>
+  <button class="ctrl-btn" id="btn-reset" onclick="resetScene()">
+    <span class="btn-icon">🔄</span><span class="btn-label"> Reset</span>
+  </button>
+</div>
+
+<div id="canvas-wrap">
+  <canvas id="canvas"></canvas>
+</div>
+
+<script>
+// === Seeded PRNG ===
+class PRNG {
+  constructor(seed) { this.seed = seed; }
+  next() {
+    this.seed = (this.seed * 16807 + 0) % 2147483647;
+    return (this.seed - 1) / 2147483646;
+  }
+  range(min, max) { return min + this.next() * (max - min); }
+  int(min, max) { return Math.floor(this.range(min, max + 1)); }
+}
+
+const prng = new PRNG(42);
+
+// === Canvas Setup ===
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H, scale;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scale = Math.min(W, H) / 800;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// === State ===
+let mode = 'place'; // 'place' | 'scan'
+let scanning = false;
+let routers = [];
+let ghosts = [];
+let ripples = [];
+let time = 0;
+let scanProgress = 0;
+let scanPhase = 0; // 0=idle, 1=active, 2=complete
+let ghostCount = 0;
+
+// === Room dimensions (in canvas coords) ===
+const roomMargin = 60;
+let roomX, roomY, roomW, roomH;
+
+function updateRoom() {
+  roomX = roomMargin;
+  roomY = H * 0.08;
+  roomW = W - roomMargin * 2;
+  roomH = H - roomMargin * 2 - 140;
+}
+updateRoom();
+window.addEventListener('resize', updateRoom);
+
+// === Routers ===
+function addRouter(x, y) {
+  routers.push({ x, y, radius: 280, phase: prng.range(0, Math.PI * 2) });
+  ripples.push({ x, y, r: 0, maxR: 280, alpha: 0.8, type: 'router' });
+}
+
+// === Ghosts ===
+function spawnGhosts() {
+  ghosts = [];
+  const count = prng.int(4, 7);
+  for (let i = 0; i < count; i++) {
+    ghosts.push({
+      x: prng.range(roomX + 80, roomX + roomW - 80),
+      y: prng.range(roomY + 80, roomY + roomH - 80),
+      targetX: 0, targetY: 0,
+      vx: 0, vy: 0,
+      height: prng.range(0.8, 1.2),
+      warmth: prng.range(0.3, 1.0),
+      phase: prng.range(0, Math.PI * 2),
+      breathe: prng.range(0.5, 2.0),
+      speed: prng.range(0.15, 0.5),
+      opacity: 0,
+      targetOpacity: prng.range(0.7, 1.0),
+      id: i,
+      // Body proportions
+      headY: -0.9 * scale,
+      shoulderY: -0.55 * scale,
+      handY: -0.15 * scale,
+      hipY: 0.15 * scale,
+      footY: 0.5 * scale,
+    });
+    // Pick random wander targets
+    ghosts[i].targetX = ghosts[i].x;
+    ghosts[i].targetY = ghosts[i].y;
+  }
+  document.getElementById('ghost-count').textContent = count;
+  ghostCount = count;
+}
+
+// === Ripples ===
+function addRipple(x, y, maxR, alpha, type) {
+  ripples.push({ x, y, r: 0, maxR, alpha, type, born: time });
+}
+
+// === Drawing helpers ===
+function drawGrid() {
+  ctx.strokeStyle = '#111827';
+  ctx.lineWidth = 1;
+  const step = 40 * scale;
+  for (let x = roomX; x <= roomX + roomW; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, roomY);
+    ctx.lineTo(x, roomY + roomH);
+    ctx.stroke();
+  }
+  for (let y = roomY; y <= roomY + roomH; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(roomX, y);
+    ctx.lineTo(roomX + roomW, y);
+    ctx.stroke();
+  }
+}
+
+function drawWalls() {
+  ctx.strokeStyle = '#2d3748';
+  ctx.lineWidth = 3 * scale;
+  ctx.strokeRect(roomX, roomY, roomW, roomH);
+
+  // Door opening
+  const doorW = 40 * scale;
+  const doorX = roomX + roomW * 0.85;
+  ctx.fillStyle = '#0a0e17';
+  ctx.fillRect(doorX - doorW / 2, roomY, doorW, 3 * scale);
+}
+
+function drawRouter(router) {
+  const pulse = Math.sin(time * 2 + router.phase) * 0.15 + 0.85;
+
+  // Signal rings
+  for (let i = 3; i >= 0; i--) {
+    const r = router.radius * (0.25 + i * 0.2) * pulse;
+    const alpha = (0.12 - i * 0.025);
+    ctx.beginPath();
+    ctx.arc(router.x, router.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(0, 229, 199, ${alpha})`;
+    ctx.lineWidth = 2 * scale;
+    ctx.stroke();
+  }
+
+  // Router dot
+  ctx.beginPath();
+  ctx.arc(router.x, router.y, 8 * scale, 0, Math.PI * 2);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(router.x, router.y, 8 * scale, 0, Math.PI * 2);
+  ctx.strokeStyle = '#f59e0b88';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Label
+  ctx.fillStyle = '#f59e0b';
+  ctx.font = `${9 * scale}px monospace`;
+  ctx.textAlign = 'center';
+  ctx.fillText(`AP-${routers.indexOf(router) + 1}`, router.x, router.y + 20 * scale);
+}
+
+function drawGhost(ghost) {
+  const t = time;
+  const g = ghost;
+
+  // Wander
+  const dx = g.targetX - g.x;
+  const dy = g.targetY - g.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 10 || Math.random() < 0.005) {
+    g.targetX = g.x + prng.range(-120, 120) * scale;
+    g.targetY = g.y + prng.range(-100, 100) * scale;
+    g.targetX = Math.max(roomX + 40, Math.min(roomX + roomW - 40, g.targetX));
+    g.targetY = Math.max(roomY + 40, Math.min(roomY + roomH - 40, g.targetY));
+  }
+
+  // Smooth movement
+  g.vx += (g.targetX - g.x) * 0.003;
+  g.vy += (g.targetY - g.y) * 0.003;
+  g.vx *= 0.95;
+  g.vy *= 0.95;
+  g.x += g.vx;
+  g.y += g.vy;
+
+  // Breathing animation
+  const breathe = Math.sin(t * g.breathe + g.phase) * 2;
+  const wobble = Math.sin(t * 0.7 + g.phase) * 1.5;
+
+  // Opacity fade in
+  g.opacity += (g.targetOpacity - g.opacity) * 0.02;
+
+  if (g.opacity < 0.01) return;
+
+  const s = scale;
+  const cx = g.x;
+  const cy = g.y;
+
+  // Glow
+  const glowR = 35 * s * g.warmth;
+  const grad = ctx.createRadialGradient(cx, cy + 5 * s, 0, cx, cy + 5 * s, glowR);
+  const warmth = g.warmth;
+  const r = Math.round(51 + warmth * 204);
+  const g_c = Math.round(255 - warmth * 100);
+  const b = Math.round(213 - warmth * 100);
+  grad.addColorStop(0, `rgba(${r}, ${g_c}, ${b}, ${0.15 * g.opacity * g.warmth})`);
+  grad.addColorStop(1, `rgba(${r}, ${g_c}, ${b}, 0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(cx - glowR, cy + 5 * s - glowR, glowR * 2, glowR * 2);
+
+  // Heat distortion shimmer
+  ctx.save();
+  ctx.globalAlpha = g.opacity * 0.4;
+
+  // Body - head
+  ctx.beginPath();
+  ctx.arc(cx + wobble, cy + g.headY + breathe * 0.2, 8 * s, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${r}, ${g_c}, ${b}, ${g.opacity * 0.9})`;
+  ctx.fill();
+
+  // Torso
+  ctx.beginPath();
+  ctx.moveTo(cx + wobble - 10 * s, cy + g.shoulderY);
+  ctx.lineTo(cx + wobble + 12 * s, cy + g.shoulderY);
+  ctx.lineTo(cx + wobble + 8 * s, cy + g.hipY);
+  ctx.lineTo(cx + wobble - 7 * s, cy + g.hipY);
+  ctx.closePath();
+  ctx.fillStyle = `rgba(${r}, ${g_c}, ${b}, ${g.opacity * 0.7})`;
+  ctx.fill();
+
+  // Arms
+  const armSwing = Math.sin(t * 1.5 + g.phase) * 5;
+  ctx.lineWidth = 3 * s;
+  ctx.strokeStyle = `rgba(${r}, ${g_c}, ${b}, ${g.opacity * 0.6})`;
+  ctx.lineCap = 'round';
+
+  // Left arm
+  ctx.beginPath();
+  ctx.moveTo(cx + wobble - 10 * s, cy + g.shoulderY);
+  ctx.lineTo(cx + wobble - 14 * s - armSwing, cy + g.handY + 5);
+  ctx.stroke();
+
+  // Right arm
+  ctx.beginPath();
+  ctx.moveTo(cx + wobble + 12 * s, cy + g.shoulderY);
+  ctx.lineTo(cx + wobble + 14 * s + armSwing, cy + g.handY + 5);
+  ctx.stroke();
+
+  // Legs
+  const legSpread = Math.sin(t * 0.8 + g.phase) * 3;
+  ctx.lineWidth = 3.5 * s;
+  ctx.beginPath();
+  ctx.moveTo(cx + wobble - 4 * s, cy + g.hipY);
+  ctx.lineTo(cx + wobble - 6 * s - legSpread, cy + g.footY);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cx + wobble + 4 * s, cy + g.hipY);
+  ctx.lineTo(cx + wobble + 6 * s + legSpread, cy + g.footY);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawRipples() {
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rip = ripples[i];
+    rip.r += 3 * scale;
+    rip.alpha = rip.type === 'scan' ?
+      Math.max(0, rip.alpha - 0.003) :
+      Math.max(0, (1 - rip.r / rip.maxR) * 0.5);
+
+    if (rip.alpha <= 0) {
+      ripples.splice(i, 1);
+      continue;
+    }
+
+    ctx.beginPath();
+    ctx.arc(rip.x, rip.y, rip.r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(0, 229, 199, ${rip.alpha})`;
+    ctx.lineWidth = 2 * scale;
+    ctx.stroke();
+  }
+}
+
+function drawScanEffect() {
+  if (scanPhase !== 1) return;
+
+  const cx = roomX + roomW / 2;
+  const cy = roomY + roomH / 2;
+  const maxR = Math.max(roomW, roomH) * 0.6;
+  const scanR = scanProgress * maxR;
+
+  // Scanning wave
+  ctx.beginPath();
+  ctx.arc(cx, cy, scanR, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(0, 229, 199, ${0.3 * (1 - scanProgress)})`;
+  ctx.lineWidth = 3 * scale;
+  ctx.stroke();
+
+  // Inner fill
+  const grad = ctx.createRadialGradient(cx, cy, scanR * 0.8, cx, cy, scanR);
+  grad.addColorStop(0, 'rgba(0, 229, 199, 0)');
+  grad.addColorStop(1, `rgba(0, 229, 199, ${0.05 * (1 - scanProgress)})`);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Detected ghosts flash
+  if (scanProgress > 0.3) {
+    ghosts.forEach(g => {
+      const dist = Math.sqrt((g.x - cx) ** 2 + (g.y - cy) ** 2);
+      const distNorm = dist / maxR;
+      if (Math.abs(distNorm - scanProgress) < 0.05 && g.opacity > 0.3) {
+        // Flash
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, 20 * scale, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.5 * (1 - Math.abs(distNorm - scanProgress) / 0.05)})`;
+        ctx.lineWidth = 2 * scale;
+        ctx.stroke();
+      }
+    });
+  }
+}
+
+function drawSignalPaths() {
+  if (routers.length < 2) return;
+
+  for (let i = 0; i < routers.length; i++) {
+    for (let j = i + 1; j < routers.length; j++) {
+      const r1 = routers[i];
+      const r2 = routers[j];
+      const midX = (r1.x + r2.x) / 2;
+      const midY = (r1.y + r2.y) / 2;
+      const dist = Math.sqrt((r1.x - r2.x) ** 2 + (r1.y - r2.y) ** 2);
+
+      // Dashed line between routers
+      ctx.setLineDash([4 * scale, 6 * scale]);
+      ctx.beginPath();
+      ctx.moveTo(r1.x, r1.y);
+      ctx.lineTo(r2.x, r2.y);
+      ctx.strokeStyle = `rgba(0, 229, 199, ${0.08 + 0.04 * Math.sin(time + i + j)})`;
+      ctx.lineWidth = 1 * scale;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Ghost interference at midpoint
+      ghosts.forEach(g => {
+        const gx = g.x - midX;
+        const gy = g.y - midY;
+        const ghostDist = Math.sqrt(gx * gx + gy * gy);
+        if (ghostDist < 60 * scale && g.opacity > 0.3) {
+          const interference = (1 - ghostDist / (60 * scale)) * 0.15;
+          ctx.beginPath();
+          ctx.ellipse(midX, midY, 30 * scale, 15 * scale, Math.atan2(r2.y - r1.y, r2.x - r1.x), 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255, 200, 50, ${interference * g.opacity})`;
+          ctx.lineWidth = 1.5 * scale;
+          ctx.stroke();
+        }
+      });
+    }
+  }
+}
+
+function drawHeatmap() {
+  if (scanning || scanPhase === 0) return;
+  if (routers.length < 1 || ghosts.length === 0) return;
+
+  // Simple heatmap at ghost positions
+  ghosts.forEach(g => {
+    if (g.opacity < 0.1) return;
+    const heatR = 50 * scale * g.warmth;
+    const grad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, heatR);
+    const warmth = g.warmth;
+    const r_c = Math.round(51 + warmth * 204);
+    const g_c = Math.round(255 - warmth * 100);
+    const b_c = Math.round(213 - warmth * 100);
+    grad.addColorStop(0, `rgba(${r_c}, ${g_c}, ${b_c}, ${0.08 * g.opacity})`);
+    grad.addColorStop(1, `rgba(${r_c}, ${g_c}, ${b_c}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(g.x - heatR, g.y - heatR, heatR * 2, heatR * 2);
+  });
+}
+
+function drawCornerMarkers() {
+  const s = 10 * scale;
+  ctx.strokeStyle = '#2d374866';
+  ctx.lineWidth = 1;
+
+  [[roomX, roomY, 1, 1], [roomX + roomW, roomY, -1, 1],
+   [roomX, roomY + roomH, 1, -1], [roomX + roomW, roomY + roomH, -1, -1]].forEach(([x, y, dx, dy]) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + dy * s);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + dx * s, y);
+    ctx.stroke();
+  });
+}
+
+// === Mode & Controls ===
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.ctrl-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-place').classList.toggle('active', m === 'place');
+  document.getElementById('btn-scan').classList.toggle('active', m === 'scan');
+
+  if (m === 'scan') {
+    document.getElementById('info-bar').textContent = 'Scan complete. Place more routers or reset.';
+  }
+}
+
+function toggleScan() {
+  if (scanPhase === 2) {
+    scanPhase = 0;
+    scanProgress = 0;
+    return;
+  }
+  if (scanPhase === 1) return;
+
+  scanPhase = 1;
+  scanProgress = 0;
+
+  const cx = roomX + roomW / 2;
+  const cy = roomY + roomH / 2;
+  addRipple(cx, cy, Math.max(roomW, roomH) * 0.6, 0.5, 'scan');
+
+  document.getElementById('info-bar').textContent = '📡 Scanning for WiFi ghosts...';
+}
+
+function resetScene() {
+  routers = [];
+  ghosts = [];
+  ripples = [];
+  scanPhase = 0;
+  scanProgress = 0;
+  ghostCount = 0;
+  document.getElementById('ghost-count').textContent = '0';
+  document.getElementById('signal-strength').textContent = '--';
+  setMode('place');
+  document.getElementById('info-bar').textContent = 'Scene reset. Click to place WiFi routers.';
+
+  // Auto-place initial router
+  addRouter(roomX + roomW * 0.5, roomY + roomH * 0.15);
+  addRipple(roomX + roomW * 0.5, roomY + roomH * 0.15, 280, 0.8, 'router');
+  spawnGhosts();
+  document.getElementById('signal-strength').textContent = '98%';
+}
+
+// === Input ===
+canvas.addEventListener('click', (e) => {
+  if (mode !== 'place') return;
+
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  // Check if click is inside room
+  if (x < roomX || x > roomX + roomW || y < roomY || y > roomY + roomH) return;
+
+  addRouter(x, y);
+  addRipple(x, y, 280, 0.8, 'router');
+
+  // Update signal strength display
+  if (routers.length > 0) {
+    const quality = Math.min(100, Math.round(70 + routers.length * 8));
+    document.getElementById('signal-strength').textContent = quality + '%';
+  }
+
+  // Spawn more ghosts with more routers
+  if (routers.length > 1) {
+    const extra = prng.int(2, 4);
+    for (let i = 0; i < extra; i++) {
+      ghosts.push({
+        x: prng.range(roomX + 80, roomX + roomW - 80),
+        y: prng.range(roomY + 80, roomY + roomH - 80),
+        targetX: 0, targetY: 0,
+        vx: 0, vy: 0,
+        height: prng.range(0.8, 1.2),
+        warmth: prng.range(0.3, 1.0),
+        phase: prng.range(0, Math.PI * 2),
+        breathe: prng.range(0.5, 2.0),
+        speed: prng.range(0.15, 0.5),
+        opacity: 0,
+        targetOpacity: prng.range(0.7, 1.0),
+        id: ghosts.length,
+        headY: -0.9 * scale,
+        shoulderY: -0.55 * scale,
+        handY: -0.15 * scale,
+        hipY: 0.15 * scale,
+        footY: 0.5 * scale,
+      });
+      ghostCount++;
+    }
+    document.getElementById('ghost-count').textContent = ghosts.length;
+  }
+});
+
+// Touch support
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  const clickEvent = new MouseEvent('click', {
+    clientX: touch.clientX,
+    clientY: touch.clientY
+  });
+  canvas.dispatchEvent(clickEvent);
+}, { passive: false });
+
+// === Animation Loop ===
+function animate() {
+  time += 0.016;
+  ctx.clearRect(0, 0, W, H);
+
+  // Background
+  ctx.fillStyle = '#0a0e17';
+  ctx.fillRect(0, 0, W, H);
+
+  // Room
+  updateRoom();
+  drawGrid();
+  drawCornerMarkers();
+  drawWalls();
+  drawSignalPaths();
+
+  // Heatmap
+  drawHeatmap();
+
+  // Routers
+  routers.forEach(drawRouter);
+
+  // Ghosts
+  ghosts.forEach(g => drawGhost(g));
+
+  // Scan effect
+  drawScanEffect();
+
+  // Ripples
+  drawRipples();
+
+  // Scan animation
+  if (scanPhase === 1) {
+    scanProgress += 0.005;
+    if (scanProgress >= 1) {
+      scanPhase = 2;
+      document.getElementById('info-bar').textContent = `✅ Scan complete! ${ghosts.filter(g => g.opacity > 0.3).length} ghosts detected.`;
+    }
+  }
+
+  // Ambient particles
+  drawAmbientParticles();
+
+  requestAnimationFrame(animate);
+}
+
+// === Ambient Particles ===
+const particles = [];
+for (let i = 0; i < 30; i++) {
+  particles.push({
+    x: roomX + prng.range(0, roomW),
+    y: roomY + prng.range(0, roomH),
+    vx: prng.range(-0.2, 0.2),
+    vy: prng.range(-0.2, 0.2),
+    size: prng.range(1, 3),
+    alpha: prng.range(0.05, 0.15),
+  });
+}
+
+function drawAmbientParticles() {
+  particles.forEach(p => {
+    p.x += p.vx;
+    p.y += p.vy;
+    if (p.x < roomX || p.x > roomX + roomW) p.vx *= -1;
+    if (p.y < roomY || p.y > roomY + roomH) p.vy *= -1;
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * scale, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0, 229, 199, ${p.alpha})`;
+    ctx.fill();
+  });
+}
+
+// === Init ===
+resetScene();
+animate();
+</script>
+</body>
+</html>
